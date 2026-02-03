@@ -48,6 +48,8 @@ function render() {
   syncCanvasSize();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+  drawGrid();
+
   state.snake.forEach((cell, index) => {
     const color = index === 0 ? "#1f1b16" : "#3a332c";
     drawCell(cell, color, 0.08);
@@ -76,6 +78,28 @@ function render() {
   }
 
   pauseBtn.textContent = state.paused ? "Resume" : "Pause";
+}
+
+function drawGrid() {
+  ctx.save();
+  ctx.strokeStyle = "#ded7ca";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+
+  for (let r = 0; r <= rows; r += 1) {
+    const y = r * cellSize + 0.5;
+    ctx.moveTo(0, y);
+    ctx.lineTo(cols * cellSize, y);
+  }
+
+  for (let c = 0; c <= cols; c += 1) {
+    const x = c * cellSize + 0.5;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, rows * cellSize);
+  }
+
+  ctx.stroke();
+  ctx.restore();
 }
 
 function queueDirection(direction) {
