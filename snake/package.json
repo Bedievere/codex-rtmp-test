@@ -1,0 +1,11 @@
+{
+  "name": "snake",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.13.0 <25"
+  },
+  "scripts": {
+    "test": "node tests/logic.test.js"
+  }
+}
