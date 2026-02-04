@@ -9,7 +9,7 @@ if [[ ! -d "$RUN_DIR" ]]; then
   exit 0
 fi
 
-for pidfile in "$RUN_DIR"/consumer*.pid "$RUN_DIR"/hub.pid; do
+for pidfile in "$RUN_DIR"/consumer*.pid "$RUN_DIR"/hub.pid "$RUN_DIR"/watchdog.pid; do
   [[ -e "$pidfile" ]] || continue
   pid=$(cat "$pidfile")
   if kill -0 "$pid" >/dev/null 2>&1; then

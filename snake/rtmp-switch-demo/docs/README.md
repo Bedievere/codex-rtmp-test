@@ -80,12 +80,23 @@ ffplay rtmp://localhost/live/fanout2
 
 Notes:
 - FIFO pipes block if there are no readers, so the script starts consumers first.
-- The hub maps only video and audio (`-map 0:v -map 0:a`) to avoid RTMP data streams breaking the FIFO/mpegts readers.
+- The hub maps only video and audio to avoid RTMP data streams breaking FIFO/mpegts readers.
+- The hub includes a fallback (black screen + “SIGNAL LOST” text) and a watchdog that switches between main and fallback automatically.
+- When the source drops or recovers, the watchdog restarts the fanout pipeline to ensure a clean reconnect (brief interruption is expected).
+- If you want to change the fallback text or check thresholds, use environment variables below.
 - Stop the demo with:
 ```bash
 ./scripts/stop_fanout.sh
 ```
 
+Environment variables:
+- `FANOUT_ZMQ_VIDEO` (default `tcp://127.0.0.1:5565`)
+- `FANOUT_ZMQ_AUDIO` (default `tcp://127.0.0.1:5566`)
+- `FANOUT_FALLBACK_TEXT` (default `SIGNAL LOST`)
+- `FANOUT_CHECK_INTERVAL` (seconds, default `2`)
+- `FANOUT_FAILS` (default `3`)
+- `FANOUT_SUCCESSES` (default `3`)
+- `FANOUT_FONTFILE` (optional override for drawtext font)
 ## HTTP API
 - `GET /sources`
 - `GET /status`
