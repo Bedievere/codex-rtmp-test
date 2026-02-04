@@ -1,0 +1,22 @@
+[
+  {
+    "name": "src1",
+    "type": "rtmp",
+    "url": "rtmp://172.17.101.233/live/csztv1"
+  },
+  {
+    "name": "src2",
+    "type": "rtmp",
+    "url": "rtmp://172.17.101.233/live/csztv2"
+  },
+  {
+    "name": "file1",
+    "type": "file",
+    "path": "assets/loop1.mp4"
+  },
+  {
+    "name": "file2",
+    "type": "file",
+    "path": "assets/loop2.mp4"
+  }
+]
