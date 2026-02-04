@@ -2,7 +2,7 @@
   {
     "name": "src1",
     "type": "rtmp",
-    "url": "rtmp://172.17.101.233/live/csztv1"
+    "url": "rtmp://localhost/live/src1"
   },
   {
     "name": "src2",

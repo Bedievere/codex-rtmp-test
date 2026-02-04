@@ -3,4 +3,4 @@
 .run/
 *.pid
 *.log
-rtmp-switch-demo/
+/rtmp-switch-demo/

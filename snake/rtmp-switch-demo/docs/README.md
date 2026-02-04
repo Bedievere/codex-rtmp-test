@@ -60,6 +60,32 @@ curl -X POST http://127.0.0.1:8090/switch \
   -d '{"source":"src2"}'
 ```
 
+## Fanout Test: Single RTMP Source to Multiple Transcoders
+This test simulates a single exclusive input (like SDI) being shared by multiple transcoders. It uses a hub FFmpeg process to read `src1` once and write to two FIFO pipes via the `tee` muxer. Two consumer FFmpeg processes read the FIFOs and push to different RTMP outputs.
+
+Prerequisites:
+- SRS is running
+- `src1` is publishing (`rtmp://localhost/live/src1`)
+
+Run the fanout demo:
+```bash
+FFMPEG_BIN=/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg ./scripts/run_fanout_demo.sh
+```
+
+Play the outputs:
+```bash
+ffplay rtmp://localhost/live/fanout1
+ffplay rtmp://localhost/live/fanout2
+```
+
+Notes:
+- FIFO pipes block if there are no readers, so the script starts consumers first.
+- The hub maps only video and audio (`-map 0:v -map 0:a`) to avoid RTMP data streams breaking the FIFO/mpegts readers.
+- Stop the demo with:
+```bash
+./scripts/stop_fanout.sh
+```
+
 ## HTTP API
 - `GET /sources`
 - `GET /status`
