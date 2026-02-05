@@ -66,14 +66,14 @@ fi
 ZMQ_VIDEO_ESC="$(escape_filter_value "$FANOUT_ZMQ_VIDEO")"
 ZMQ_AUDIO_ESC="$(escape_filter_value "$FANOUT_ZMQ_AUDIO")"
 
-FILTER_COMPLEX="[2:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v1];"
-FILTER_COMPLEX+="[2:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];"
-FILTER_COMPLEX+="[0:v]format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v0];"
-FILTER_COMPLEX+="[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];"
-FILTER_COMPLEX+="[v0][v1]streamselect@vs=inputs=2:map=0[vsel];"
-FILTER_COMPLEX+="[a0][a1]astreamselect@as=inputs=2:map=0[asel];"
-FILTER_COMPLEX+="[vsel]zmq=bind_address=${ZMQ_VIDEO_ESC}[vout];"
-FILTER_COMPLEX+="[asel]azmq=bind_address=${ZMQ_AUDIO_ESC}[aout]"
+FILTER_COMPLEX_BASE="[2:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v1];"
+FILTER_COMPLEX_BASE+="[2:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1];"
+FILTER_COMPLEX_BASE+="[0:v]format=yuv420p,setsar=1,setpts=PTS-STARTPTS[v0];"
+FILTER_COMPLEX_BASE+="[1:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a0];"
+FILTER_COMPLEX_BASE+="[v0][v1]streamselect@vs=inputs=2:map=%MAP%[vsel];"
+FILTER_COMPLEX_BASE+="[a0][a1]astreamselect@as=inputs=2:map=%MAP%[asel];"
+FILTER_COMPLEX_BASE+="[vsel]zmq=bind_address=${ZMQ_VIDEO_ESC}[vout];"
+FILTER_COMPLEX_BASE+="[asel]azmq=bind_address=${ZMQ_AUDIO_ESC}[aout]"
 
 cat > "$RUN_DIR/consumer_runner.sh" <<EOF
 #!/usr/bin/env bash
@@ -106,7 +106,10 @@ chmod +x "$RUN_DIR/consumer_runner.sh"
 sleep 1
 
 FALLBACK_VIDEO_ESC=$(printf '%q' "$FALLBACK_VIDEO")
-FILTER_COMPLEX_ESC=$(printf '%q' "$FILTER_COMPLEX")
+FILTER_COMPLEX_FALLBACK="${FILTER_COMPLEX_BASE//%MAP%/0}"
+FILTER_COMPLEX_MAIN="${FILTER_COMPLEX_BASE//%MAP%/1}"
+FILTER_COMPLEX_FALLBACK_ESC=$(printf '%q' "$FILTER_COMPLEX_FALLBACK")
+FILTER_COMPLEX_MAIN_ESC=$(printf '%q' "$FILTER_COMPLEX_MAIN")
 
 cat > "$RUN_DIR/hub_main.sh" <<EOF
 #!/usr/bin/env bash
@@ -116,7 +119,7 @@ SRC_URL="$SRC_URL"
 FIFO1="$FIFO1"
 FIFO2="$FIFO2"
 FALLBACK_VIDEO=$FALLBACK_VIDEO_ESC
-FILTER_COMPLEX=$FILTER_COMPLEX_ESC
+FILTER_COMPLEX=$FILTER_COMPLEX_MAIN_ESC
 
 "\$FFMPEG_BIN" -hide_banner -loglevel info \\
   -f lavfi -i "\$FALLBACK_VIDEO" \\
