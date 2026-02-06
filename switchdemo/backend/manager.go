@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ type SessionState struct {
 	sourceHubs     map[string]*SourceHubState
 	outputSwitches map[string]*OutputSwitchState
 	fifoMap        map[string]map[string]string
+	fifoHolds      []*os.File
 	stopCh         chan struct{}
 }
 
@@ -350,6 +352,15 @@ func (m *Manager) prepareFifos(state *SessionState) error {
 			if err := syscall.Mkfifo(fifoPath, 0o666); err != nil {
 				return err
 			}
+			fifoHold, err := os.OpenFile(fifoPath, os.O_RDWR, 0)
+			if err != nil {
+				for _, f := range state.fifoHolds {
+					_ = f.Close()
+				}
+				state.fifoHolds = nil
+				return err
+			}
+			state.fifoHolds = append(state.fifoHolds, fifoHold)
 			state.fifoMap[src.ID][out.ID] = fifoPath
 		}
 	}
@@ -380,6 +391,7 @@ func (m *Manager) startOutputSwitchers(state *SessionState) error {
 			zmqAudioAddr: zmqAudio,
 			proc:         proc,
 		}
+		go m.monitorOutputSwitch(state, out.ID, proc)
 		m.broadcast(Event{Type: "output.started", SessionID: state.session.ID, Payload: map[string]string{"outputId": out.ID}, TS: time.Now()})
 	}
 	return nil
@@ -608,6 +620,10 @@ func (m *Manager) cleanupSession(state *SessionState) {
 			hub.proc.Stop()
 		}
 	}
+	for _, f := range state.fifoHolds {
+		_ = f.Close()
+	}
+	state.fifoHolds = nil
 	for _, outputs := range state.fifoMap {
 		for _, fifo := range outputs {
 			_ = os.Remove(fifo)
@@ -658,6 +674,78 @@ func (m *Manager) allocateZmqPorts() (string, string) {
 	audio := fmt.Sprintf("tcp://127.0.0.1:%d", m.nextZmqPort+1)
 	m.nextZmqPort += 2
 	return video, audio
+}
+
+func (m *Manager) monitorOutputSwitch(state *SessionState, outputID string, proc *FFmpegProcess) {
+	if proc == nil || proc.Cmd == nil {
+		return
+	}
+	err := proc.Cmd.Wait()
+	if err != nil {
+		log.Printf("output switcher exited: output=%s err=%v", outputID, err)
+	} else {
+		log.Printf("output switcher exited: output=%s", outputID)
+	}
+
+	select {
+	case <-state.stopCh:
+		return
+	default:
+	}
+
+	m.restartOutputSwitcher(state, outputID)
+}
+
+func (m *Manager) restartOutputSwitcher(state *SessionState, outputID string) {
+	switcher := state.outputSwitches[outputID]
+	if switcher == nil {
+		return
+	}
+
+	var out *Output
+	for _, o := range state.session.Outputs {
+		if o.ID == outputID {
+			out = o
+			break
+		}
+	}
+	if out == nil {
+		return
+	}
+
+	logPath := filepath.Join(m.cfg.RunDir, state.session.ID, "outputs", outputID+".log")
+	proc, err := buildOutputSwitcherCommand(m.cfg, switcher.inputFifos, out.RtmpUrl, switcher.zmqVideoAddr, switcher.zmqAudioAddr, logPath)
+	if err != nil {
+		log.Printf("output switcher rebuild failed: output=%s err=%v", outputID, err)
+		return
+	}
+	if err := proc.Start(); err != nil {
+		log.Printf("output switcher restart failed: output=%s err=%v", outputID, err)
+		return
+	}
+
+	switcher.proc = proc
+	go m.monitorOutputSwitch(state, outputID, proc)
+	m.restoreOutputSelection(state, out, switcher)
+}
+
+func (m *Manager) restoreOutputSelection(state *SessionState, out *Output, switcher *OutputSwitchState) {
+	if out == nil || switcher == nil {
+		return
+	}
+	idx := indexOf(state.session.SourceOrder, out.ActiveSourceID)
+	if idx < 0 {
+		idx = 0
+	}
+	for i := 0; i < 5; i++ {
+		videoErr := sendZmqCommand(switcher.zmqVideoAddr, fmt.Sprintf("streamselect@vs map %d", idx))
+		audioErr := sendZmqCommand(switcher.zmqAudioAddr, fmt.Sprintf("astreamselect@as map %d", idx))
+		if videoErr == nil && audioErr == nil {
+			return
+		}
+		log.Printf("output switcher restore retry: output=%s try=%d vErr=%v aErr=%v", out.ID, i+1, videoErr, audioErr)
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func indexOf(list []string, target string) int {

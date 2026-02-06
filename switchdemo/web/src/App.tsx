@@ -61,9 +61,23 @@ type CreateOutput = {
   name: string
 }
 
+async function readError(res: Response, fallback: string) {
+  try {
+    const data = await res.clone().json()
+    if (data && typeof data.error === 'string' && data.error.trim() !== '') {
+      return data.error
+    }
+  } catch {}
+  try {
+    const text = await res.text()
+    if (text.trim() !== '') return text
+  } catch {}
+  return fallback
+}
+
 async function fetchSessions(): Promise<Session[]> {
   const res = await fetch(`${API_BASE}/switch-tests`)
-  if (!res.ok) throw new Error('fetch sessions failed')
+  if (!res.ok) throw new Error(await readError(res, 'fetch sessions failed'))
   return res.json()
 }
 
@@ -78,8 +92,15 @@ async function createSession(payload: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   })
-  if (!res.ok) throw new Error('create session failed')
+  if (!res.ok) throw new Error(await readError(res, 'create session failed'))
   return res.json()
+}
+
+async function deleteSession(sessionId: string) {
+  const res = await fetch(`${API_BASE}/switch-tests/${sessionId}`, {
+    method: 'DELETE'
+  })
+  if (!res.ok) throw new Error(await readError(res, 'delete session failed'))
 }
 
 async function switchOutput(sessionId: string, outputId: string, sourceId: string) {
@@ -88,7 +109,7 @@ async function switchOutput(sessionId: string, outputId: string, sourceId: strin
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ outputId, sourceId, reason: 'manual' })
   })
-  if (!res.ok) throw new Error('switch failed')
+  if (!res.ok) throw new Error(await readError(res, 'switch failed'))
 }
 
 async function updateSourceStatus(sessionId: string, sourceId: string, status: string) {
@@ -97,7 +118,7 @@ async function updateSourceStatus(sessionId: string, sourceId: string, status: s
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status })
   })
-  if (!res.ok) throw new Error('update status failed')
+  if (!res.ok) throw new Error(await readError(res, 'update status failed'))
 }
 
 function statusVariant(status: string) {
@@ -107,10 +128,22 @@ function statusVariant(status: string) {
   return 'muted'
 }
 
+function isLocalSrsInputUrl(inputUrl: string) {
+  try {
+    const url = new URL(inputUrl)
+    const host = url.hostname
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true
+    return host === window.location.hostname
+  } catch {
+    return false
+  }
+}
+
 export default function App() {
   const [sessions, setSessions] = useState<Session[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [isCreating, setIsCreating] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const [newName, setNewName] = useState('Switch Demo')
@@ -134,14 +167,12 @@ export default function App() {
   )
 
   useEffect(() => {
-    setLoading(true)
     fetchSessions()
       .then((data) => {
         setSessions(data)
         if (!selectedId && data[0]) setSelectedId(data[0].id)
       })
       .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
   }, [])
 
   useEffect(() => {
@@ -161,7 +192,7 @@ export default function App() {
   }, [selectedId])
 
   async function handleCreate() {
-    setLoading(true)
+    setIsCreating(true)
     setError(null)
     try {
       const session = await createSession({
@@ -176,7 +207,25 @@ export default function App() {
     } catch (err: any) {
       setError(err.message)
     } finally {
-      setLoading(false)
+      setIsCreating(false)
+    }
+  }
+
+  async function handleDelete(sessionId: string) {
+    if (!window.confirm('确认删除该会话？')) return
+    setDeletingId(sessionId)
+    setError(null)
+    try {
+      await deleteSession(sessionId)
+      const data = await fetchSessions()
+      setSessions(data)
+      if (selectedId === sessionId) {
+        setSelectedId(data[0]?.id ?? null)
+      }
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setDeletingId(null)
     }
   }
 
@@ -291,8 +340,8 @@ export default function App() {
               ))}
             </div>
 
-            <Button className="w-full" onClick={handleCreate} disabled={loading}>
-              {loading ? 'Creating...' : 'Create Session'}
+            <Button className="w-full" onClick={handleCreate} disabled={isCreating || !!deletingId}>
+              {isCreating ? 'Creating...' : 'Create Session'}
             </Button>
             {error && <div className="text-sm text-danger">{error}</div>}
 
@@ -300,19 +349,33 @@ export default function App() {
               <h3 className="text-xs text-white/60">Sessions</h3>
               <div className="mt-2 space-y-2">
                 {sessions.map((s) => (
-                  <button
+                  <div
                     key={s.id}
-                    onClick={() => setSelectedId(s.id)}
                     className={`w-full rounded-md border border-white/10 px-3 py-2 text-left text-sm ${
                       selectedId === s.id ? 'bg-white/10' : 'hover:bg-white/5'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">{s.name || s.id}</span>
-                      <Badge variant={statusVariant(s.status) as any}>{s.status}</Badge>
+                    <div className="flex items-start gap-2">
+                      <button onClick={() => setSelectedId(s.id)} className="flex-1 text-left">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium">{s.name || s.id}</span>
+                          <Badge variant={statusVariant(s.status) as any}>{s.status}</Badge>
+                        </div>
+                        <div className="text-xs text-white/50">{s.id}</div>
+                      </button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={isCreating || !!deletingId}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          handleDelete(s.id)
+                        }}
+                      >
+                        {deletingId === s.id ? 'Deleting...' : 'Delete'}
+                      </Button>
                     </div>
-                    <div className="text-xs text-white/50">{s.id}</div>
-                  </button>
+                  </div>
                 ))}
                 {sessions.length === 0 && <div className="text-xs text-white/40">No sessions yet.</div>}
               </div>
@@ -375,7 +438,13 @@ export default function App() {
                         </div>
                         <Badge variant={statusVariant(src.status) as any}>{src.status}</Badge>
                       </div>
-                      <WebRTCPlayer whepUrl={src.webrtc.whepUrl} label="Source" />
+                      {isLocalSrsInputUrl(src.inputUrl) ? (
+                        <WebRTCPlayer whepUrl={src.webrtc.whepUrl} label="Source" />
+                      ) : (
+                        <div className="flex aspect-video items-center justify-center rounded-md bg-black/60 text-xs text-white/60">
+                          外来信源，无法预览
+                        </div>
+                      )}
                       <div className="mt-3 flex gap-2">
                         <Button size="sm" variant="secondary" onClick={() => updateSourceStatus(selected.id, src.id, 'down')}>
                           Mark Down
